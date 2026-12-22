@@ -1,0 +1,44 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      OTP_SECRET: ${OTP_SECRET:-}
+      KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
+      KAVENEGAR_TEMPLATE: ${KAVENEGAR_TEMPLATE:-}
+      S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+      AWS_REGION: ${AWS_REGION:?Set AWS_REGION}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      TRUST_EDGE_IP: "true"
+      LOCAL_PASSWORD_ONLY: "false"
+      DEMO_PASSWORD_LOGIN: "false"
+      CONSULTANT_SIGNUP: ${CONSULTANT_SIGNUP:-true}
+      STUDENT_PASSWORD_LOGIN: ${STUDENT_PASSWORD_LOGIN:-true}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health', {signal: AbortSignal.timeout(8000)}).then(response => { if (!response.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PENDAR_DOMAIN: ${PENDAR_DOMAIN:?Set PENDAR_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+volumes:
+  caddy-data:
+  caddy-config:

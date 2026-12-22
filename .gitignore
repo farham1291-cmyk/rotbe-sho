@@ -4,3 +4,6 @@ node_modules/
 !.env.example
 *.tsbuildinfo
 .github/
+.coder/
+*.dump
+*.log

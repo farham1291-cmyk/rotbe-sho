@@ -45,7 +45,10 @@ test("online workflows against PostgreSQL using separate sessions",async()=>{
   const suffix=randomUUID().slice(0,8);
   const coachLogin="coach-"+suffix;
   const registration={name:"مشاور اصلی",login:coachLogin,password:temporary};
-  await post(coach,"/api/auth/register",registration,403);
+  const selfSignup=client();
+  await post(selfSignup,"/api/auth/register",{...registration,login:"self-"+suffix},200);
+  await selfSignup("/api/work/students");
+  await post(client(),"/api/auth/register",{...registration,login:"self-"+suffix},409);
   const c1=await work(manager,"account-create",{...registration,role:"consultant"});
   await login(coach,"consultant",c1.login,temporary);
   await password(coach,temporary,privatePassword);

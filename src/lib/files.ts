@@ -3,7 +3,7 @@ import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } fro
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { fileTypeFromBuffer } from "file-type";
 import { z } from "zod";
-import { asActor, audit, coach, demand, denied, grantScope, instant, localAuth, missing, short, student, studentScope, uuid, type Actor, type DB } from "./core";
+import { asActor, audit, coach, demand, denied, grantScope, instant, missing, short, student, studentScope, uuid, type Actor, type DB } from "./core";
 
 const maximum=8*1024*1024;
 const fileMeta=z.object({student_id:uuid,title:short,kind:z.enum(["resource","exam","answer","message","report","avatar","consultant-avatar"]),target_id:uuid.optional()});
@@ -43,7 +43,6 @@ export async function saveFile(request:Request,raw:string|undefined) {
   const reader=request.body?.getReader();
   demand(reader,400,"فایل را انتخاب کنید.");
   const cloud=storage();
-  demand(cloud || localAuth(),503,"فضای ذخیره‌سازی خصوصی تنظیم نشده است.");
   const authorized=await asActor(raw,async(db,a)=>{await checkFileTarget(db,a,v);return a.id;});
   const chunks:Uint8Array[]=[];
   let size=0;

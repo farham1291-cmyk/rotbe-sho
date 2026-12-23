@@ -3,27 +3,64 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="مشاوره رتبه شو؛ پنل مشاورهٔ تحصیلی برای مشاور و دانش‌آموز">
+  <meta name="description" content="رتبه شو، سامانهٔ آنلاین مشاورهٔ تحصیلی، برنامه‌ریزی درسی و پیگیری پیشرفت دانش‌آموزان.">
   <meta name="theme-color" content="#101a35">
-  <title>مشاوره رتبه شو</title>
+  <title>رتبه شو | مشاورهٔ تحصیلی</title>
+  <script>
+    // Links shared by the previous no-server version (#s=, #r=, #coach, #student) still open there.
+    function toLegacy() { if (/^#(s=|r=|coach|student)/.test(location.hash)) location.replace("legacy/" + location.hash); }
+    toLegacy();
+    addEventListener("hashchange", toLegacy);
+  </script>
   <link rel="preload" href="fonts/vazirmatn-arabic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="frame top-row">
-      <a class="brand" href="#" aria-label="مشاوره رتبه شو">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>
-        </span>
-        <span class="brand-word">مشاوره رتبه شو<small>پنل مشاورهٔ تحصیلی</small></span>
-      </a>
-      <nav class="top-nav" id="topNav"></nav>
-    </div>
+  <header class="frame header">
+    <a class="brand" href="./" aria-label="صفحهٔ اصلی رتبه شو"><b>رتبه شو</b><span>مشاورهٔ تحصیلی</span></a>
+    <nav aria-label="منوی سایت">
+      <a href="#features">امکانات</a>
+      <a data-app href="https://rotbe-sho.onrender.com/login">ورود</a>
+    </nav>
   </header>
-  <main id="app" class="frame" tabindex="-1"></main>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <noscript><p class="frame card">برای استفاده از سایت، جاوااسکریپت مرورگر را روشن کنید.</p></noscript>
-  <script src="app.js"></script>
+  <main>
+    <section class="frame hero" aria-labelledby="intro">
+      <div class="hero-copy">
+        <h1 id="intro">برای مسیر مطالعه<br><em>برنامه داشته باش.</em></h1>
+        <p>رتبه شو سامانهٔ آنلاین مشاورهٔ تحصیلی است. مشاور و دانش‌آموز هر کدام پنل خود را دارند و از هر دستگاهی وارد همان حساب می‌شوند.</p>
+        <div class="actions">
+          <a class="button primary" data-app href="https://rotbe-sho.onrender.com/login">ورود به پنل</a>
+          <a class="button secondary" data-app href="https://rotbe-sho.onrender.com/register">ثبت‌نام مشاور</a>
+        </div>
+      </div>
+      <img class="hero-image" src="study.webp" alt="دفتر مطالعهٔ باز روی میز در نور چراغ">
+    </section>
+    <section class="features" id="features" aria-labelledby="feature-title">
+      <div class="frame">
+        <h2 id="feature-title">امکانات رتبه شو</h2>
+        <div class="feature-list">
+          <article>
+            <h3>پنل مشاور و دانش‌آموز</h3>
+            <p>مشاور ثبت‌نام می‌کند و برای هر دانش‌آموز حساب می‌سازد. دانش‌آموز با شماره همراه و رمز خودش وارد پنل اختصاصی می‌شود.</p>
+          </article>
+          <article>
+            <h3>برنامه‌ریزی، تقویم و گزارش</h3>
+            <p>برنامهٔ اختصاصی، تقویم شمسی، پومودورو و گزارش روزانهٔ مطالعه و تست، همراه با بازخورد مشاور.</p>
+          </article>
+          <article>
+            <h3>پیام، فایل و چند دستگاه</h3>
+            <p>گفتگوی خصوصی با پیوست و منابع درسی. اطلاعات روی سرور ذخیره می‌شود و روی گوشی و رایانه یکسان است.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+    <section class="frame access" id="access" aria-labelledby="access-title">
+      <h2 id="access-title">ورود به سامانه</h2>
+      <p>دانش‌آموزان حساب خود را از مشاورشان می‌گیرند. اگر از نسخهٔ قبلی بدون سرور استفاده می‌کردید، اطلاعات آن نسخه هنوز در همین مرورگر در دسترس است.</p>
+      <a class="text-link" data-app href="https://rotbe-sho.onrender.com/login">ورود به پنل رتبه شو</a>
+      <a class="text-link" href="legacy/">نسخهٔ قبلی بدون سرور</a>
+    </section>
+  </main>
+  <footer class="frame footer"><b>رتبه شو</b><span>سامانهٔ مشاوره و برنامه‌ریزی تحصیلی</span></footer>
 </body>
 </html>

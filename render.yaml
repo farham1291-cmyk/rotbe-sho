@@ -1,0 +1,42 @@
+# One-click hosting for Rank Sho (رتبه شو) on Render, deployed from this GitHub repository.
+# Each push to main redeploys the site. SMS (Kavenegar) and S3 file storage are optional:
+# without them students sign in with a password and files are kept in PostgreSQL.
+services:
+  - type: web
+    name: rotbe-sho
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeploy: true
+    dockerCommand: node scripts/start.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: OWNER_DATABASE_URL
+        fromDatabase:
+          name: rotbe-sho-db
+          property: connectionString
+      - key: APP_DB_PASSWORD
+        generateValue: true
+      - key: OTP_SECRET
+        generateValue: true
+      - key: TRUST_EDGE_IP
+        value: "false"
+      - key: CONSULTANT_SIGNUP
+        value: "true"
+      - key: ADMIN_LOGIN
+        value: admin
+      - key: ADMIN_NAME
+        value: مدیر رتبه شو
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: KAVENEGAR_API_KEY
+        sync: false
+      - key: KAVENEGAR_TEMPLATE
+        sync: false
+databases:
+  - name: rotbe-sho-db
+    databaseName: rotbe_sho
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "16"

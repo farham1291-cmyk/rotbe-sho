@@ -174,7 +174,7 @@ function landing() {
           h("a", { class: "button primary", href: "#coach" }, "ثبت‌نام یا ورود مشاور"),
           h("a", { class: "button secondary", href: "#student" }, "ورود دانش‌آموز"),
           h("a", { class: "link", href: "#help" }, "راهنما"))),
-      h("img", { src: "study.webp", alt: "میز مطالعه با کتاب و دفتر", width: 640, height: 480 })),
+      h("img", { src: "../study.webp", alt: "میز مطالعه با کتاب و دفتر", width: 640, height: 480 })),
     h("section", { class: "features" },
       feature("برنامهٔ هفتگی", "درس، مبحث، زمان مطالعه و تعداد تست برای هر روز هفته."),
       feature("لینک رمزدار", "برنامه با شماره و رمز دانش‌آموز رمزگذاری می‌شود و فقط خود او می‌تواند بازش کند."),

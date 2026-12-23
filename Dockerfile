@@ -13,6 +13,8 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/scripts/sms-dispatch.mjs ./scripts/sms-dispatch.mjs
 COPY --from=build --chown=node:node /app/scripts/purge-files.mjs ./scripts/purge-files.mjs
+COPY --from=build --chown=node:node /app/scripts/start.mjs ./scripts/start.mjs
+COPY --from=build --chown=node:node /app/db ./db
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]

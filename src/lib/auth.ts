@@ -1,7 +1,7 @@
 import argon2 from "argon2";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { type DB, actorFor, asActor, database, demand, digest, digits, limited, localAuth, notification, password, phone, token, tx, username, audit, Fault } from "./core";
+import { type DB, actorFor, asActor, database, demand, digest, digits, limited, localAuth, notification, password, phone, short, token, tx, username, audit, Fault } from "./core";
 
 const dummyHash = argon2.hash("unused-value-for-invalid-credentials");
 const invalid = "اطلاعات ورود صحیح نیست.";
@@ -69,7 +69,7 @@ export async function auth(action:string, input:unknown, raw?:string, trustedCli
       const row=rows[0];
       const verified=await argon2.verify(row?.password_hash ?? await dummyHash,data.password);
       demand(row?.active && verified && (data.role==="student") === (row.role==="student"),401,invalid);
-      if (row.role==="student" && !localAuth()) return { challenge:await sendChallenge(row.id,row.phone,"login",row.credential_version) };
+      if (row.role==="student" && !localAuth() && smsReady()) return { challenge:await sendChallenge(row.id,row.phone,"login",row.credential_version) };
       return { session:await tx(async db=>{
         const current=await db.query("SELECT id FROM users WHERE id=$1 AND credential_version=$2 AND active FOR UPDATE",[row.id,row.credential_version]);
         demand(current.rowCount,401,invalid);
@@ -78,7 +78,24 @@ export async function auth(action:string, input:unknown, raw?:string, trustedCli
         return newSession(db,row.id,agent);
       }) };
     }
-    case "register": throw new Fault(403,"حساب مشاور را مدیر سامانه ایجاد می‌کند.");
+    case "register": {
+      demand(process.env.CONSULTANT_SIGNUP!=="false",403,"ثبت‌نام مشاور فعلاً بسته است.");
+      const data=z.object({name:short,login:username,password}).parse(input);
+      if (trustedClient) await limited("register-client:"+trustedClient,10,3600);
+      await limited("register:all",60,3600);
+      await limited("register:"+data.login,5,3600);
+      const hash=await argon2.hash(data.password);
+      return { session:await tx(async db=>{
+        const taken=await db.query("SELECT 1 FROM users WHERE login=$1",[data.login]);
+        demand(!taken.rowCount,409,"این نام کاربری قبلاً ثبت شده است.");
+        const {rows}=await db.query("INSERT INTO users(role,login,password_hash,force_password) VALUES('consultant',$1,$2,false) RETURNING id",[data.login,hash]);
+        const id=rows[0].id;
+        await db.query("INSERT INTO profiles(id,name) VALUES($1,$2)",[id,data.name]);
+        await db.query("INSERT INTO consultants(id) VALUES($1)",[id]);
+        await audit(db,id,"consultant_registered",id);
+        return newSession(db,id,agent);
+      }) };
+    }
     case "verify": {
       const data=otpInput.parse(input);
       const result=await useOtp(data.challenge,data.code,"login");

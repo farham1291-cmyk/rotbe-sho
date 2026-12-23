@@ -21,7 +21,8 @@ export default function Home() {
           <h1>برای مسیر مطالعه<br/><em>برنامه داشته باش.</em></h1>
           <p>با مشاور اختصاصی‌ات برنامه‌ریزی کن، گزارش روزانه‌ات را ثبت کن و پیشرفتت را دنبال کن.</p>
           <div className="hero-actions"><Link href="/login" className="button button-primary">ورود به پنل <ArrowLeft size={17}/></Link>
-            <a href="#features" className="button button-quiet">امکانات پندار <ArrowDownLeft size={16}/></a></div>
+            <Link href="/register" className="button button-secondary">ثبت‌نام مشاور</Link>
+            <a href="#features" className="button button-quiet">امکانات رتبه شو <ArrowDownLeft size={16}/></a></div>
         </div>
         <div className="hero-picture">
           <Image src="/study.webp" alt="دفتر مطالعهٔ باز روی میز در نور چراغ" fill sizes="(max-width: 760px) 94vw, 50vw" preload />
@@ -33,7 +34,7 @@ export default function Home() {
           <div className="feature-icon"><Icon size={22}/></div><h3>{title}</h3><p>{description}</p>
         </article>)}</div>
       </div></section>
-      <section className="support frame" id="support"><div><Headphones size={24}/><div><h2>راهنما و پشتیبانی</h2><p>برای دریافت حساب یا بازیابی رمز با مشاور اختصاصی تماس بگیرید.</p></div></div><Link href="/legal/support" className="button button-secondary">راه‌های ارتباطی <ArrowLeft size={16}/></Link></section>
+      <section className="support frame" id="support"><div><Headphones size={24}/><div><h2>راهنما و پشتیبانی</h2><p>مشاوران از صفحهٔ ثبت‌نام حساب می‌سازند. دانش‌آموزان حساب خود را از مشاورشان می‌گیرند. برای بازیابی رمز با مشاور اختصاصی تماس بگیرید.</p></div></div><Link href="/legal/support" className="button button-secondary">راه‌های ارتباطی <ArrowLeft size={16}/></Link></section>
     </main>
     <footer className="frame site-footer"><Brand/><div><Link href="/legal/terms">شرایط استفاده</Link><Link href="/legal/privacy">حریم خصوصی</Link></div></footer>
   </div>;

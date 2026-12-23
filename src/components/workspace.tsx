@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowLeft, BarChart3, Bell, BookOpen, CalendarDays, ClipboardCheck, Clock3, Files, GraduationCap, LayoutDashboard, LogOut, Menu, MessageCircle, NotebookPen, Settings, Shield, UserPlus, UserRound, UsersRound, X } from "lucide-react";
@@ -47,6 +47,7 @@ export function Workspace({actor,section,initialStudent}:{actor:Row;section:stri
   const [unread,setUnread]=useState(0);
   const [changing,setChanging]=useState(false);
   const pathname=usePathname();
+  const loadVersion=useRef(0);
   const params=useMemo(()=>{
     const p=new URLSearchParams();
     if(sid&&scoped.includes(page))p.set("student",sid);
@@ -54,14 +55,16 @@ export function Workspace({actor,section,initialStudent}:{actor:Row;section:stri
     return p.toString();
   },[page,sid,day,mode,actor.timezone]);
   const load=useCallback(async(signal?:AbortSignal)=>{
+    const version=++loadVersion.current;
     if(page==="file"&&!sid){setData({});return;}
     try {
       const r=await fetch("/api/work/"+(page==="add"?"students":page)+"?"+params,{signal,cache:"no-store"});
+      if(signal?.aborted || version!==loadVersion.current) return;
       if(r.status===401){window.location.assign("/login");return;}
       const value=await r.json();
       if(!r.ok)throw new Error(value.error);
-      if(!signal?.aborted) {setData(value);setError("");}
-    } catch (reason) {if(!signal?.aborted)setError((reason as Error).message);}
+      if(!signal?.aborted && version===loadVersion.current) {setData(value);setError("");}
+    } catch (reason) {if(!signal?.aborted && version===loadVersion.current)setError((reason as Error).message);}
   },[page,params,sid]);
   const loadRoster=useCallback(async()=>{
     if(role!=="consultant"||!scoped.includes(page))return;
@@ -76,9 +79,11 @@ export function Workspace({actor,section,initialStudent}:{actor:Row;section:stri
     const c=new AbortController();
     setData(null);
     void load(c.signal);
-    const interval=setInterval(()=>{if(!document.hidden)void load(c.signal);},10000);
-    return ()=>{c.abort();clearInterval(interval);};
-  },[load]);
+    const refreshVisible=()=>{if(!document.hidden)void load(c.signal);};
+    const interval=setInterval(refreshVisible,page==="messages"?4000:10000);
+    document.addEventListener("visibilitychange",refreshVisible);
+    return ()=>{c.abort();clearInterval(interval);document.removeEventListener("visibilitychange",refreshVisible);};
+  },[load,page]);
   useEffect(()=>{void loadRoster().catch(()=>{});},[loadRoster]);
   useEffect(()=>{void loadNotices().catch(()=>{});const id=setInterval(()=>void loadNotices().catch(()=>{}),15000);return ()=>clearInterval(id);},[loadNotices]);
   useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(""),4500);return ()=>clearTimeout(id);},[notice]);
@@ -100,10 +105,10 @@ export function Workspace({actor,section,initialStudent}:{actor:Row;section:stri
       case "students":case "add":case "consultants":return <Roster actor={actor} data={data} submit={submit} create={page==="add"} consultants={page==="consultants"}/>;
       case "file":return sid?<Dossier data={data} actor={actor} submit={submit} refresh={refresh}/>:<Empty>برای مشاهدهٔ پرونده، دانش‌آموز را انتخاب کنید.</Empty>;
       case "plans":return <Plans {...props}/>;
-      case "reports":return <Reports {...props}/>;
+      case "reports":return <Reports {...props} summary={data.summary}/>;
       case "calendar":return <Calendar {...props} date={day} mode={mode} onDate={setDay} onMode={setMode}/>;
-      case "timer":return <Timers {...props}/>;
-      case "messages":return <Messages {...props}/>;
+      case "timer":return <Timers {...props} preferences={data.preferences} totals={data.totals}/>;
+      case "messages":return <Messages {...props} consultant={data.consultant}/>;
       case "exams":case "files":return <ExamsFiles {...props} resources={page==="files"}/>;
       case "appointments":return <Appointments {...props}/>;
       case "progress":return <Progress data={data} tz={actor.timezone} sid={sid}/>;
@@ -130,7 +135,10 @@ export function Workspace({actor,section,initialStudent}:{actor:Row;section:stri
         <Link href={root+"profile"} className="account-link"><span className="avatar">{actor.name.slice(0,1)}</span><strong>{actor.name}</strong></Link></div>
     </header>
     <main className="workspace-main stack">
-      <div className="workspace-heading"><div><h1>{page==="home"?"سلام، "+actor.name:title}</h1>{descriptions[page]&&<p>{descriptions[page]}</p>}</div>
+      <div className="workspace-heading"><div className="workspace-title">
+        {page==="home"&&data?.avatar&&<img className="avatar" alt="" src={"/api/files/"+data.avatar+"?inline"}/>}
+        <div><h1>{page==="home"?"سلام، "+actor.name:title}</h1>{descriptions[page]&&<p>{descriptions[page]}</p>}</div>
+      </div>
         {role==="consultant"&&scoped.includes(page)
           ?<label className="scope-select">دانش‌آموز<select value={sid} onChange={e=>setSid(e.target.value)}><option value="">{page==="file"?"انتخاب کنید":"همهٔ دانش‌آموزان"}</option>
             {students.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>

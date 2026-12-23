@@ -65,8 +65,11 @@ export function Panel({title,actions,children}:{title:string;actions?:ReactNode;
 export function FileLinks({files=[]}:{files?:Row[]}) {
   return <div className="file-links">{files.map(f=><a key={f.id} href={"/api/files/"+f.id}><ArrowDownToLine size={15}/>{f.name}</a>)}</div>;
 }
-export async function upload(file:File,student:string,kind:string,target?:string,title?:string) {
-  const r=await fetch("/api/files",{method:"POST",headers:{"X-Student":student,"X-Kind":kind,"X-Title":encodeURIComponent(title||file.name.replace(/\.[^.]+$/,"")),...(target?{"X-Target":target}:{})},body:file});
+export async function upload(file:File,student:string,kind:string,target?:string,title?:string,metadata?:Row) {
+  const headers:Record<string,string>={"X-Student":student,"X-Kind":kind,"X-Title":encodeURIComponent(title||file.name.replace(/\.[^.]+$/,""))};
+  if (target) headers["X-Target"]=target;
+  if (metadata) headers["X-Resource"]=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(metadata))));
+  const r=await fetch("/api/files",{method:"POST",headers,body:file});
   const data=await r.json();
   if(!r.ok) throw new Error(data.error);
   return data;

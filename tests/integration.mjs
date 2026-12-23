@@ -44,11 +44,11 @@ test("online workflows against PostgreSQL using separate sessions",async()=>{
   }
   const suffix=randomUUID().slice(0,8);
   const coachLogin="coach-"+suffix;
-  const registration={name:"مشاور اصلی",login:coachLogin,password:privatePassword};
-  await post(coach,"/api/auth/register",registration);
-  await post(client(),"/api/auth/register",registration,409);
-  const c1=(await manager("/api/work/consultants")).items.find(account=>account.login===coachLogin);
-  assert.ok(c1);
+  const registration={name:"مشاور اصلی",login:coachLogin,password:temporary};
+  await post(coach,"/api/auth/register",registration,403);
+  const c1=await work(manager,"account-create",{...registration,role:"consultant"});
+  await login(coach,"consultant",c1.login,temporary);
+  await password(coach,temporary,privatePassword);
   const c2=await work(manager,"account-create",{name:"مشاور دوم",role:"consultant",login:"coach2-"+suffix,password:temporary});
   await login(otherCoach,"consultant",c2.login,temporary);
   await otherCoach("/api/work/students",{expected:403});
@@ -56,14 +56,26 @@ test("online workflows against PostgreSQL using separate sessions",async()=>{
   await work(coach,"profile",{name:"مشاور اصلی",title:"مشاور تحصیلی",timezone:"Asia/Tehran"});
 
   const mobile=()=>"+989"+String(randomInt(100000000,1000000000));
-  const s1=await work(coach,"account-create",{name:"دانش‌آموز اول",role:"student",login:mobile(),password:temporary,grade:"یازدهم"});
-  const s2=await work(otherCoach,"account-create",{name:"دانش‌آموز دوم",role:"student",login:mobile(),password:temporary});
+  await work(coach,"account-create",{name:"رضایت ثبت نشده",role:"student",login:mobile(),password:temporary},400);
+  const s1=await work(coach,"account-create",{name:"دانش‌آموز اول",role:"student",login:mobile(),password:temporary,grade:"یازدهم",
+    category:"پایهٔ یازدهم",guardian_name:"سرپرست آزمایشی",guardian_consent:true});
+  const s2=await work(otherCoach,"account-create",{name:"دانش‌آموز دوم",role:"student",login:mobile(),password:temporary,minor:false});
   await work(coach,"account-create",{name:"تکراری",role:"student",login:s1.login,password:temporary},409);
   await post(student,"/api/auth/login",{role:"student",login:s1.login,password:privatePassword},401);
   assert.deepEqual(await login(student,"student",s1.login,temporary),{ok:true});
-  await student("/api/work/home");
   await login(secondDevice,"student",s1.login,temporary);
+  await student("/api/work/home",{expected:403});
+  await password(student,temporary,privatePassword);
+  await secondDevice("/api/work/home",{expected:401});
+  await login(secondDevice,"student",s1.login,privatePassword);
   await login(otherStudent,"student",s2.login,temporary);
+  await password(otherStudent,temporary,privatePassword);
+  const foreignSession=(await otherStudent("/api/work/profile")).sessions.find(s=>s.current);
+  await post(student,"/api/auth/revoke-session",{id:foreignSession.id},404);
+  const device=(await secondDevice("/api/work/profile")).sessions.find(s=>s.current);
+  await post(student,"/api/auth/revoke-session",{id:device.id});
+  await secondDevice("/api/work/home",{expected:401});
+  await login(secondDevice,"student",s1.login,privatePassword);
   assert.equal((await student("/api/work/consultant")).profile.id,c1.id);
   const avatar=await coach("/api/files",{body:png,expected:201,headers:{"X-Student":c1.id,"X-Kind":"consultant-avatar","X-Target":c1.id,"X-Title":"Avatar"}});
   assert.equal((await student("/api/work/consultant")).profile.avatar,avatar.id);
@@ -75,7 +87,10 @@ test("online workflows against PostgreSQL using separate sessions",async()=>{
   await otherCoach("/api/work/file?student="+s1.id,{expected:404});
   await manager("/api/work/file?student="+s1.id,{expected:403});
   await work(coach,"note-add",{student_id:s1.id,text:"یادداشت خصوصی"});
-  assert.equal((await coach("/api/work/file?student="+s1.id)).notes.length,1);
+  const dossier=await coach("/api/work/file?student="+s1.id);
+  assert.equal(dossier.notes.length,1);
+  assert.equal(dossier.profile.category,"پایهٔ یازدهم");
+  assert.ok(dossier.profile.guardian_consent_at);
   await student("/api/work/file?student="+s1.id,{expected:403});
 
   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -87,6 +102,15 @@ test("online workflows against PostgreSQL using separate sessions",async()=>{
   assert.deepEqual((await student("/api/work/plans")).items,[]);
   await work(coach,"plan-publish",{id:plan.id});
   assert.equal((await secondDevice("/api/work/plans")).items[0].blocks[0].id,block.id);
+  const privateQuery={student_id:s1.id,scope:"record"};
+  await work(coach,"private-view",privateQuery,403);
+  await work(manager,"private-view",privateQuery,403);
+  await work(manager,"access-grant",{...privateQuery,reason:"بررسی آزمایشی مجوز",hours:1});
+  assert.equal((await work(manager,"private-view",privateQuery)).plans[0].blocks[0].id,block.id);
+  await work(manager,"private-view",{...privateQuery,scope:"messages"},403);
+  const permission=(await manager("/api/work/students")).grants.find(g=>g.student_id===s1.id);
+  await work(manager,"access-revoke",{id:permission.id});
+  await work(manager,"private-view",privateQuery,403);
   await work(otherStudent,"block-status",{id:block.id,status:"done"},404);
   await work(student,"block-status",{id:block.id,status:"done"});
   const calendarQuery="?start="+encodeURIComponent(day+"T00:00:00+03:30")+"&end="+encodeURIComponent(day+"T23:59:59+03:30");
@@ -113,6 +137,10 @@ test("online workflows against PostgreSQL using separate sessions",async()=>{
   const progress=await secondDevice("/api/work/progress");
   assert.equal(progress.days.at(-1).minutes,60);
   assert.equal(progress.days.at(-1).tests,10);
+  const summary=(await coach("/api/work/reports?student="+s1.id)).summary;
+  assert.equal(summary.length,30);
+  assert.equal(summary.at(-1).reports,1);
+  assert.equal(summary.at(-1).minutes,60);
   assert.equal((await student("/api/export")).subarray(0,2).toString(),"PK");
   const personal=await student("/api/privacy");
   assert.equal(personal.account.id,s1.id);
@@ -120,23 +148,54 @@ test("online workflows against PostgreSQL using separate sessions",async()=>{
   assert.equal(personal.private_notes,undefined);
   assert.equal(personal.reports[0].id,report.id);
 
+  const durations={pomodoro_study:30,pomodoro_short:7,pomodoro_long:18,pomodoro_cycles:3};
+  await work(student,"timer-preferences",durations);
+  assert.deepEqual((await secondDevice("/api/work/timer")).preferences,durations);
   const timer=await work(student,"timer-start",{kind:"study",subject:"ریاضی",minutes:5});
   await work(student,"timer-change",{id:timer.id,command:"pause"});
   await work(student,"timer-change",{id:timer.id,command:"resume"});
-  await work(student,"timer-change",{id:timer.id,command:"finish"});
+  const finished=await work(student,"timer-change",{id:timer.id,command:"finish"});
   assert.ok((await coach("/api/work/timer")).items[0].ended_at);
+  assert.deepEqual((await secondDevice("/api/work/timer")).totals,
+    {today:finished.elapsed_seconds,week:finished.elapsed_seconds,month:finished.elapsed_seconds});
 
   const chat=await work(coach,"message-send",{students:[s1.id],text:"سلام دانش‌آموز"});
   const messageFile=await upload(coach,"message",chat.id,"ضمیمه");
   const threads=await secondDevice("/api/work/messages");
-  await work(student,"message-read",{id:threads.items[0].id});
+  const thread=threads.items[0];
+  assert.equal(thread.unread,1);
+  assert.equal(thread.items[0].text,"سلام دانش‌آموز");
+  assert.ok((await student("/api/work/notifications")).items.some(n=>n.kind==="messages"&&!n.read_at));
+  assert.deepEqual((await otherStudent("/api/work/messages")).items,[]);
+  await work(otherStudent,"message-read",{id:thread.id,through:chat.id});
+  assert.equal((await coach("/api/work/messages")).items[0].items[0].read_at,null);
+  const second=await work(coach,"message-send",{students:[s1.id],text:"پیام دوم"});
+  const historyQuery="/api/work/messages?thread="+thread.id+"&before="+second.id;
+  assert.deepEqual((await student(historyQuery)).items.map(m=>m.id),[chat.id]);
+  assert.deepEqual((await otherStudent(historyQuery)).items,[]);
+  await work(student,"message-read",{id:thread.id,through:chat.id});
+  const receipts=(await coach("/api/work/messages")).items[0].items;
+  assert.ok(receipts[0].read_at);
+  assert.equal(receipts[1].read_at,null);
   await work(student,"message-send",{students:[s1.id],text:"سلام مشاور"});
-  assert.equal((await coach("/api/work/messages")).items[0].items.length,2);
+  assert.equal((await coach("/api/work/messages")).items[0].items.at(-1).text,"سلام مشاور");
   assert.ok((await student("/api/files/"+messageFile.id)).equals(png));
   await otherStudent("/api/files/"+messageFile.id,{expected:404});
 
   const exam=await work(coach,"exam-save",{student_id:s1.id,title:"آزمون هفتگی",subject:"ریاضی",
     published_at:new Date(Date.now()-60000).toISOString(),due_at:new Date(Date.now()+3600000).toISOString(),accepts_answer:true});
+  const resource=(title,offset)=>coach("/api/files",{body:png,expected:201,headers:{
+    "X-Student":s1.id,"X-Kind":"resource","X-Title":encodeURIComponent(title),"X-Resource":Buffer.from(JSON.stringify({
+      subject:"ریاضی",topic:"تابع",description:"برگهٔ تمرین",
+      published_at:new Date(Date.now()+offset).toISOString(),due_at:new Date(Date.now()+7200000).toISOString()
+    })).toString("base64")}});
+  const upcoming=await resource("انتشار زمان‌بندی‌شده",3600000);
+  const released=await resource("تمرین منتشرشده",-60000);
+  assert.ok((await coach("/api/work/files")).items.some(f=>f.id===upcoming.id));
+  assert.deepEqual((await student("/api/work/files")).items.map(f=>[f.id,f.topic]),[[released.id,"تابع"]]);
+  await student("/api/files/"+upcoming.id,{expected:404});
+  assert.ok((await student("/api/files/"+released.id)).equals(png));
+  await otherStudent("/api/files/"+released.id,{expected:404});
   const examFile=await upload(coach,"exam",exam.id,"سؤال آزمون");
   await upload(student,"answer",exam.id,"پاسخ‌برگ");
   await work(coach,"exam-grade",{id:exam.id,score:87,feedback:"آفرین"});
@@ -145,7 +204,11 @@ test("online workflows against PostgreSQL using separate sessions",async()=>{
   await otherCoach("/api/files/"+examFile.id,{expected:404});
   const event=await work(coach,"event-save",{student_id:s1.id,title:"کلاس هفتگی",kind:"class",starts_at,ends_at,repeats:2});
   assert.ok((await student("/api/work/calendar"+calendarQuery)).items.some(e=>e.id===event.id));
-  await work(coach,"appointment-save",{student_id:s1.id,title:"جلسهٔ مشاوره",status:"scheduled",starts_at,ends_at});
+  const appointment={student_id:s1.id,title:"جلسهٔ مشاوره",status:"scheduled",starts_at,ends_at,private_note:"یادداشت جلسه"};
+  const session=await work(coach,"appointment-save",appointment);
+  await work(coach,"appointment-save",{...appointment,id:session.id,private_note:"یادداشت اصلاح‌شده"});
+  assert.equal((await coach("/api/work/appointments")).items[0].private_note,"یادداشت اصلاح‌شده");
+  assert.equal((await student("/api/work/appointments")).items[0].private_note,null);
   assert.ok((await student("/api/work/notifications")).items.length>0);
   await work(student,"notifications-read");
   assert.ok((await student("/api/work/notifications")).items.every(n=>n.read_at));
@@ -155,10 +218,30 @@ test("online workflows against PostgreSQL using separate sessions",async()=>{
   await coach("/api/work/file?student="+s1.id,{expected:404});
   await coach("/api/files/"+examFile.id,{expected:404});
   assert.equal((await secondDevice("/api/work/messages")).items[0].active,false);
+  await work(coach,"message-send",{students:[s1.id],text:"گفتگوی قبلی"},404);
+  await work(student,"message-send",{students:[s1.id],text:"سلام به مشاور جدید"});
+  assert.equal((await otherCoach("/api/work/messages")).items[0].items[0].text,"سلام به مشاور جدید");
+  const announcement=await work(otherCoach,"message-send",{students:[s1.id,s2.id],text:"اطلاعیهٔ جلسه"});
+  assert.equal(announcement.ids.length,2);
+  assert.equal((await otherStudent("/api/work/messages")).items[0].items[0].text,"اطلاعیهٔ جلسه");
   await work(manager,"account-state",{id:s1.id,active:false});
   await secondDevice("/api/work/home",{expected:401});
+  await work(otherCoach,"message-send",{students:[s1.id],text:"حساب غیرفعال"},403);
   await work(manager,"account-state",{id:s1.id,active:true});
-  await login(secondDevice,"student",s1.login,temporary);
+  await login(secondDevice,"student",s1.login,privatePassword);
   assert.equal((await secondDevice("/api/work/progress")).days.at(-1).minutes,60);
   await secondDevice("/api/work/notifications-read",{body:{},headers:{Origin:"https://other.invalid"},expected:403});
+  const resetPassword="Reset-"+randomUUID();
+  await work(otherCoach,"account-reset",{id:s1.id,temporaryPassword:resetPassword});
+  await secondDevice("/api/work/home",{expected:401});
+  await login(secondDevice,"student",s1.login,resetPassword);
+  await secondDevice("/api/work/messages",{expected:403});
+
+  await work(otherStudent,"message-send",{students:[s2.id],text:"پیام حساب آزمایشی برای حذف"});
+  await work(otherStudent,"privacy-request",{kind:"deletion",detail:"حذف آزمایشی حساب"});
+  const {id:deletion}=(await manager("/api/work/settings")).requests.find(r=>r.user_id===s2.id);
+  await work(otherCoach,"privacy-delete",{id:deletion,confirm:true},403);
+  await work(manager,"privacy-delete",{id:deletion,confirm:true});
+  await otherStudent("/api/work/home",{expected:401});
+  assert.ok(!(await manager("/api/work/students")).items.some(s=>s.id===s2.id));
 });

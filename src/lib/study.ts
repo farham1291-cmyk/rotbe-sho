@@ -153,6 +153,14 @@ export async function studyAction(db:DB,a:Actor,action:string,input:unknown) {
       await notification(db,a,rows[0].student_id,"report","بازخورد تازه برای گزارش مطالعه");
       return {ok:true};
     }
+    case "timer-preferences": {
+      student(a);
+      const v=z.object({pomodoro_study:z.number().int().min(5).max(180),pomodoro_short:z.number().int().min(1).max(60),
+        pomodoro_long:z.number().int().min(1).max(90),pomodoro_cycles:z.number().int().min(1).max(12)}).parse(input);
+      await db.query("UPDATE profiles SET pomodoro_study=$2,pomodoro_short=$3,pomodoro_long=$4,pomodoro_cycles=$5 WHERE id=$1",
+        [a.id,v.pomodoro_study,v.pomodoro_short,v.pomodoro_long,v.pomodoro_cycles]);
+      return {ok:true};
+    }
     case "timer-start": {
       student(a);
       const v=z.object({subject:short,topic:optional,kind:z.enum(["study","short","long"]),minutes:z.number().int().min(1).max(180)}).parse(input);

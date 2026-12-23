@@ -5,9 +5,10 @@ services:
     environment:
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
-      OTP_SECRET: ${OTP_SECRET:-}
-      KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
-      KAVENEGAR_TEMPLATE: ${KAVENEGAR_TEMPLATE:-}
+      OTP_SECRET: ${OTP_SECRET:?Set OTP_SECRET}
+      KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:?Set KAVENEGAR_API_KEY}
+      KAVENEGAR_TEMPLATE: ${KAVENEGAR_TEMPLATE:?Set KAVENEGAR_TEMPLATE}
+      KAVENEGAR_SENDER: ${KAVENEGAR_SENDER:-}
       S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
@@ -16,15 +17,22 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       TRUST_EDGE_IP: "true"
       LOCAL_PASSWORD_ONLY: "false"
-      DEMO_PASSWORD_LOGIN: "false"
-      CONSULTANT_SIGNUP: ${CONSULTANT_SIGNUP:-true}
-      STUDENT_PASSWORD_LOGIN: ${STUDENT_PASSWORD_LOGIN:-true}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health', {signal: AbortSignal.timeout(8000)}).then(response => { if (!response.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
       interval: 30s
       timeout: 10s
       start_period: 30s
       retries: 3
+  sms:
+    profiles: ["sms"]
+    build: .
+    restart: unless-stopped
+    command: ["node", "scripts/sms-dispatch.mjs"]
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:?Set KAVENEGAR_API_KEY}
+      KAVENEGAR_SENDER: ${KAVENEGAR_SENDER:-}
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped

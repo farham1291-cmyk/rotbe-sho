@@ -5,7 +5,7 @@ import { z } from "zod";
 
 export type DB = PoolClient;
 export type Role = "admin" | "consultant" | "student";
-export type Actor = { id: string; role: Role; login: string; name: string; phone: string | null; phone_verified_at: Date | null; force_password: boolean; timezone: string };
+export type Actor = { id: string; role: Role; login: string; name: string; phone: string | null; phone_verified_at: Date | null; force_password: boolean; timezone: string; session_id: string };
 
 let pool: pg.Pool | undefined;
 export function database() {
@@ -43,13 +43,24 @@ export const token = () => randomBytes(32).toString("base64url");
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 export const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control":"no-store" } });
 
-export function fail(error: unknown) {
-  if (error instanceof Fault) return json({error:error.message},error.status);
+export function recordError(source: "server" | "browser", route: string, code: string, kind: string) {
+  try {
+    database().query("INSERT INTO error_logs(source,route,code,kind) VALUES($1,$2,$3,$4)",
+      [source,route.slice(0,200),code.slice(0,100),kind.slice(0,100)]).catch(()=>console.error("PENDAR error log unavailable"));
+  } catch { /* The database itself is not configured; the console entry remains. */ }
+}
+export function fail(error: unknown, route = "") {
+  if (error instanceof Fault) {
+    if (error.status >= 500) recordError("server",route,String(error.status),"service");
+    return json({error:error.message},error.status);
+  }
   if (error instanceof z.ZodError) return json({error:"مقادیر فرم را بررسی کنید.",fields:error.issues.map(i=>i.path.join("."))},400);
   const code = (error as {code?:string})?.code;
   if (code === "23505") return json({error:"این مقدار یا رکورد قبلاً ثبت شده است."},409);
   if (code === "23503" || code === "23514" || code === "22007") return json({error:"مقادیر فرم با اطلاعات ثبت‌شده سازگار نیست."},400);
-  console.error("PENDAR request failed", { code:code ?? "unknown", kind:(error as Error)?.name ?? "unknown" });
+  const kind=(error as Error)?.name ?? "unknown";
+  console.error("PENDAR request failed", { route, code:code ?? "unknown", kind });
+  recordError("server",route,code ?? "unknown",kind);
   return json({error:"در انجام درخواست خطایی رخ داد."},500);
 }
 
@@ -70,36 +81,35 @@ function site() {
   return new URL(process.env.APP_ORIGIN || "http://localhost:3000");
 }
 
-// A temporary demo tunnel may rotate its hostname. Only then, with an explicit suffix,
-// accept an HTTPS origin that names the same host the request was sent to.
-function demoOrigin(request: Request, origin: string | null) {
-  const suffix = process.env.DEMO_HOST_SUFFIX;
-  if (process.env.DEMO_PASSWORD_LOGIN !== "true" || !suffix?.startsWith(".") || !origin) return false;
-  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(",")[0].trim().toLowerCase();
-  return host.endsWith(suffix) && /^[a-z0-9.-]+$/.test(host) && origin === "https://" + host;
-}
 export function assertOrigin(request: Request) {
-  const origin = request.headers.get("origin");
-  demand(origin === site().origin || demoOrigin(request, origin),403,denied);
+  demand(request.headers.get("origin") === site().origin,403,denied);
+  demand(validOrigin(),503,"نشانی امن سامانه تنظیم نشده است.");
 }
 export function localAuth() {
   const url = site();
-  if (process.env.DEMO_PASSWORD_LOGIN === "true") return true;
   return process.env.LOCAL_PASSWORD_ONLY === "true" && url.protocol === "http:" &&
     ["localhost","127.0.0.1","[::1]"].includes(url.hostname);
 }
+export function validOrigin() {
+  const url=site();
+  return localAuth() || (process.env.APP_ORIGIN === url.origin && url.protocol === "https:");
+}
 export function sessionCookie(response: NextResponse, raw: string | null) {
   response.cookies.set("pendar_session",raw ?? "",{
-    httpOnly:true, sameSite:"lax", secure:site().protocol === "https:" || (process.env.DEMO_PASSWORD_LOGIN === "true" && !!process.env.DEMO_HOST_SUFFIX), path:"/", maxAge:raw ? 43200 : 0
+    httpOnly:true, sameSite:"lax", secure:!localAuth(), path:"/", maxAge:raw ? 43200 : 0
   });
   return response;
 }
 export async function actorFor(db: DB, raw?: string): Promise<Actor | null> {
   if (!raw || !/^[\w-]{43}$/.test(raw)) return null;
-  const { rows } = await db.query<Actor>(`SELECT u.id,u.role,u.login,p.name,u.phone,u.phone_verified_at,u.force_password,p.timezone
+  const { rows } = await db.query<Actor & { stale: boolean }>(`SELECT u.id,u.role,u.login,p.name,u.phone,u.phone_verified_at,u.force_password,p.timezone,
+    s.id AS session_id,s.last_seen_at<now()-interval '5 minutes' AS stale
     FROM sessions s JOIN users u ON u.id=s.user_id JOIN profiles p ON p.id=u.id
     WHERE token=$1 AND s.expires_at>now() AND u.active`,[digest(raw)]);
-  return rows[0] ?? null;
+  if (!rows[0]) return null;
+  const { stale, ...actor } = rows[0];
+  if (stale) await db.query("UPDATE sessions SET last_seen_at=now() WHERE id=$1",[actor.session_id]);
+  return actor;
 }
 export async function asActor<T>(raw: string | undefined, fn: (db: DB, a: Actor)=>Promise<T>, allowInitial = false) {
   return tx(async db => {
@@ -124,8 +134,16 @@ export async function studentScope(db: DB, a: Actor, id: string) {
   const r = await db.query("SELECT id FROM students WHERE id=$1",[id]);
   demand(r.rowCount,404,missing);
 }
+/** An administrator reads private student records only through an active, logged grant. */
+export async function grantScope(db: DB, a: Actor, id: string, area: "record" | "messages", operation: string) {
+  admin(a);
+  const r = await db.query("SELECT pendar.granted($1,$2) AS allowed",[id,area]);
+  demand(r.rows[0]?.allowed,403,"برای دیدن این اطلاعات خصوصی، ابتدا مجوز دسترسی موقت ثبت کنید.");
+  await audit(db,a.id,"private_access:"+operation,id);
+}
 export async function consultantFor(db: DB, sid: string) {
-  const { rows } = await db.query(`SELECT a.consultant_id AS id,p.name,p.title,p.bio,p.experience,p.contact,p.hours,u.active,
+  const { rows } = await db.query(`SELECT a.consultant_id AS id,p.name,p.title,p.bio,p.experience,p.contact,p.hours,
+    p.session_hours,p.availability,u.active,
     (SELECT f.id FROM files f WHERE f.owner_id=p.id AND f.kind='consultant-avatar' ORDER BY f.created_at DESC LIMIT 1) AS avatar
     FROM consultant_students a JOIN profiles p ON p.id=a.consultant_id JOIN users u ON u.id=p.id WHERE a.student_id=$1 AND a.ended_at IS NULL`,[sid]);
   return rows[0] ?? null;

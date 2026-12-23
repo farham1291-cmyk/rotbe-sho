@@ -86,18 +86,26 @@ function ReportEditor({row,tz,submit,done}:{row:Row;tz:string;submit:Submit;done
     <small>برای افزودن فایل، ابتدا گزارش را به صورت پیش‌نویس ذخیره کنید.</small>
   </FieldsForm>;
 }
-export function Reports({items,actor,submit,refresh}:Props) {
+export function Reports({items,actor,submit,refresh,summary}:Props&{summary:Row[]}) {
   const [draft,setDraft]=useState<Row|null>(null);
   const [review,setReview]=useState<Row|null>(null);
   const [attachment,setAttachment]=useState<Row|null>(null);
   const [filter,setFilter]=useState("");
   const [reportDay,setReportDay]=useState("");
   const [sort,setSort]=useState("latest");
+  const [period,setPeriod]=useState(7);
   const tz=actor.timezone;
   const own=actor.role==="student";
   const visible=items.filter(r=>(!filter||r.status===filter)&&(!reportDay||jalali(r.day).includes(reportDay.trim())))
     .sort((a,b)=>sort==="name"?a.name.localeCompare(b.name,"fa"):sort==="old"?a.day.localeCompare(b.day):b.day.localeCompare(a.day));
   return <Panel title="گزارش کار روزانه" actions={own&&<button className="button button-primary" onClick={()=>{const day=todayIn(tz);setDraft(items.find(r=>r.day===day&&["draft","returned"].includes(r.status))??{day,items:[]});}}><Plus size={17}/> گزارش تازه</button>}>
+    {!own&&<details className="detail"><summary>خلاصهٔ گزارش‌های ثبت‌شده</summary><div className="detail-body stack">
+      <label>بازهٔ گزارش<select value={period} onChange={event=>setPeriod(Number(event.target.value))}>
+        <option value={1}>امروز</option><option value={7}>هفت روز گذشته</option><option value={30}>سی روز گذشته</option>
+      </select></label>
+      <DataTable headers={["تاریخ","گزارش‌های ثبت‌شده","دقیقهٔ مطالعه","تست","پاسخ صحیح"]}
+        rows={summary.slice(-period).reverse().map(r=>[formatDate(r.day,tz),fa(r.reports),fa(r.minutes),fa(r.tests),r.tests?fa(100*r.correct/r.tests)+"٪":"—"])}/>
+    </div></details>}
     <div className="toolbar filters"><label>وضعیت<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">همه</option>
       {options("draft","submitted","approved","returned").map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       <label>تاریخ شمسی<input dir="ltr" value={reportDay} onChange={e=>setReportDay(e.target.value.replace(/[۰-۹٠-٩]/g,c=>String(c.charCodeAt(0)%16)))} placeholder="۱۴۰۵/۱۰"/></label>
@@ -129,25 +137,41 @@ export function Reports({items,actor,submit,refresh}:Props) {
   </Panel>;
 }
 
-export function Timers({items,actor,submit}:Props) {
+export function Timers({items,actor,submit,preferences,totals}:Props&{preferences?:Row;totals:Row}) {
   const [now,setNow]=useState(Date.now);
+  const [config,setConfig]=useState(false);
+  const [kind,setKind]=useState("");
   const tz=actor.timezone;
   const active=items.find(r=>!r.ended_at&&r.student_id===actor.id);
   const remaining=active?Math.max(0,active.duration_seconds-active.elapsed_seconds-(active.running_since?Math.max(0,Math.floor((now-Date.parse(active.running_since))/1000)):0)):0;
   useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),500);return ()=>clearInterval(id);},[]);
   useEffect(()=>{if(active&&active.running_since&&remaining===0) void submit("timer-change",{id:active.id,command:"finish"}).catch(()=>{});},[active?.id,active?.running_since,remaining,submit]);
   const ended=items.filter(r=>r.ended_at);
-  function total(days:number){return ended.filter(r=>r.kind==="study"&&todayIn(tz,new Date(r.started_at))>=shiftDay(todayIn(tz),1-days)).reduce((n,r)=>n+r.elapsed_seconds,0);}
+  const existingBreak=ended.findIndex(r=>r.kind==="long"&&r.elapsed_seconds>=r.duration_seconds);
+  const studyCount=(existingBreak<0?ended:ended.slice(0,existingBreak))
+    .filter(r=>r.kind==="study"&&r.elapsed_seconds>=r.duration_seconds).length;
+  const recent=ended[0];
+  const proposed=recent?.kind==="study"&&recent.elapsed_seconds>=recent.duration_seconds
+    ?studyCount>=(preferences?.pomodoro_cycles??4)?"long":"short":"study";
+  const selectedKind=kind||proposed;
+  const durations:Record<string,number>={study:preferences?.pomodoro_study??25,short:preferences?.pomodoro_short??5,long:preferences?.pomodoro_long??15};
   return <>
-    {actor.role==="student"&&<Panel title="تایمر پومودورو">
+    {actor.role==="student"&&<Panel title="تایمر پومودورو" actions={<button className="button button-secondary" onClick={()=>setConfig(true)}>تنظیم زمان‌ها</button>}>
       {active?<div className="timer"><p>{active.subject} | <Badge value={active.kind}/></p><strong dir="ltr">{pad(Math.floor(remaining/60))}:{pad(remaining%60)}</strong>
         <div className="toolbar"><button className="button button-primary" onClick={()=>void submit("timer-change",{id:active.id,command:active.running_since?"pause":"resume"}).catch(()=>{})}>{active.running_since?"توقف":"ادامه"}</button>
           <button className="button button-secondary" onClick={()=>void submit("timer-change",{id:active.id,command:"finish"}).catch(()=>{})}>پایان جلسه</button></div></div>
-        :<FieldsForm fields={[subject,topic,{name:"kind",label:"نوع جلسه",kind:"select",required:true,options:options("study","short","long")},
-          {name:"minutes",label:"زمان (دقیقه)",kind:"number",min:1,max:180,required:true}]} initial={{kind:"study",minutes:25}} tz={tz} label="شروع تایمر"
-          save={v=>submit("timer-start",v)}/>}
+        :<><label>نوع جلسه<select value={selectedKind} onChange={event=>setKind(event.target.value)}>{options("study","short","long").map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+          <FieldsForm fields={[subject,topic,{name:"minutes",label:"زمان (دقیقه)",kind:"number",min:1,max:180,required:true}]}
+            key={selectedKind+durations[selectedKind]} initial={{minutes:durations[selectedKind],subject:recent?.subject,topic:recent?.topic}} tz={tz} label="شروع تایمر"
+            save={async v=>{await submit("timer-start",{...v,kind:selectedKind});setKind("");}}/></>}
+      {config&&<Modal title="زمان‌های پومودورو" close={()=>setConfig(false)}><FieldsForm fields={[
+        {name:"pomodoro_study",label:"مطالعه (دقیقه)",kind:"number",min:5,max:180,required:true},
+        {name:"pomodoro_short",label:"استراحت کوتاه (دقیقه)",kind:"number",min:1,max:60,required:true},
+        {name:"pomodoro_long",label:"استراحت بلند (دقیقه)",kind:"number",min:1,max:90,required:true},
+        {name:"pomodoro_cycles",label:"تعداد مطالعه پیش از استراحت بلند",kind:"number",min:1,max:12,required:true}
+      ]} initial={preferences} tz={tz} save={async v=>{await submit("timer-preferences",v);setConfig(false);}}/></Modal>}
     </Panel>}
-    {metrics([["تایمر مطالعهٔ امروز",fa(total(1)/60)+" دقیقه",<Clock3 key="day" size={18}/>],["هفت روز گذشته",fa(total(7)/60)+" دقیقه"],["سی روز گذشته",fa(total(30)/60)+" دقیقه"]])}
+    {metrics([["تایمر مطالعهٔ امروز",fa(totals.today/60)+" دقیقه",<Clock3 key="day" size={18}/>],["هفت روز گذشته",fa(totals.week/60)+" دقیقه"],["سی روز گذشته",fa(totals.month/60)+" دقیقه"]])}
     <Panel title="تاریخچهٔ تایمر"><DataTable headers={["درس","نوع","شروع","پایان","مدت ثبت‌شده"]} rows={ended.map(r=>[
       r.subject+" | "+r.topic,<Badge key="kind" value={r.kind}/>,dateCell(r.started_at,tz),dateCell(r.ended_at,tz),fa(r.elapsed_seconds/60)+" دقیقه"
     ])}/></Panel>

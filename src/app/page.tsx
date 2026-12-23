@@ -20,8 +20,8 @@ export default function Home() {
           <div className="hero-kicker"><GraduationCap size={19}/> سامانهٔ مشاوره و برنامه‌ریزی تحصیلی</div>
           <h1>برای مسیر مطالعه<br/><em>برنامه داشته باش.</em></h1>
           <p>با مشاور اختصاصی‌ات برنامه‌ریزی کن، گزارش روزانه‌ات را ثبت کن و پیشرفتت را دنبال کن.</p>
-          <div className="hero-actions"><Link href="/login" className="button button-primary">ورود به پنل <ArrowLeft size={17}/></Link><Link href="/register" className="button button-quiet">ثبت‌نام مشاور</Link>
-            <a href="#features" className="button button-quiet">امکانات مشاوره رتبه شو <ArrowDownLeft size={16}/></a></div>
+          <div className="hero-actions"><Link href="/login" className="button button-primary">ورود به پنل <ArrowLeft size={17}/></Link>
+            <a href="#features" className="button button-quiet">امکانات پندار <ArrowDownLeft size={16}/></a></div>
         </div>
         <div className="hero-picture">
           <Image src="/study.webp" alt="دفتر مطالعهٔ باز روی میز در نور چراغ" fill sizes="(max-width: 760px) 94vw, 50vw" preload />

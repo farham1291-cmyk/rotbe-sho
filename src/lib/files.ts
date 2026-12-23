@@ -3,10 +3,12 @@ import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } fro
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { fileTypeFromBuffer } from "file-type";
 import { z } from "zod";
-import { asActor, audit, coach, demand, denied, localAuth, missing, short, student, studentScope, uuid, type Actor, type DB } from "./core";
+import { asActor, audit, coach, demand, denied, grantScope, instant, localAuth, missing, short, student, studentScope, uuid, type Actor, type DB } from "./core";
 
 const maximum=8*1024*1024;
 const fileMeta=z.object({student_id:uuid,title:short,kind:z.enum(["resource","exam","answer","message","report","avatar","consultant-avatar"]),target_id:uuid.optional()});
+const resourceMeta=z.object({subject:z.string().trim().max(150).default(""),topic:z.string().trim().max(150).default(""),
+  description:z.string().trim().max(1000).default(""),published_at:instant.optional(),due_at:instant.optional()});
 const mimes:Record<string,string>={pdf:"application/pdf",jpg:"image/jpeg",png:"image/png",
   docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"};
@@ -20,12 +22,24 @@ function storage() {
 }
 function disposition(name:string) { return "attachment; filename*=UTF-8''"+encodeURIComponent(name).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16)); }
 export async function saveFile(request:Request,raw:string|undefined) {
+  let title:string;
+  let metadata:unknown;
+  try {
+    title=decodeURIComponent(request.headers.get("x-title") ?? "");
+    const header=request.headers.get("x-resource");
+    metadata=header?JSON.parse(Buffer.from(header,"base64").toString("utf8")):{};
+  } catch {
+    demand(false,400,"مشخصات فایل نامعتبر است.");
+  }
   const v=fileMeta.parse({
     student_id:request.headers.get("x-student"),
-    title:decodeURIComponent(request.headers.get("x-title") ?? ""),
+    title,
     kind:request.headers.get("x-kind"),
     target_id:request.headers.get("x-target") || undefined
   });
+  const resource=resourceMeta.parse(v.kind==="resource"?metadata:{});
+  demand(!resource.due_at || (resource.published_at && Date.parse(resource.due_at)>=Date.parse(resource.published_at)),
+    400,"مهلت انجام باید پس از زمان انتشار باشد.");
   const reader=request.body?.getReader();
   demand(reader,400,"فایل را انتخاب کنید.");
   const cloud=storage();
@@ -54,8 +68,14 @@ export async function saveFile(request:Request,raw:string|undefined) {
     return await asActor(raw,async(db,a)=>{
       demand(a.id===authorized,403,denied);
       await checkFileTarget(db,a,v);
-      await db.query(`INSERT INTO files(id,student_id,owner_id,kind,target_id,name,title,mime,bytes,body,object_key)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[id,v.kind==="consultant-avatar"?null:v.student_id,a.id,v.kind,v.target_id??null,name,v.title,mime,size,key?null:body,key]);
+      await db.query("SELECT pg_advisory_xact_lock(1487039423)");
+      const {rows}=await db.query("SELECT storage_room($1) AS available",[size]);
+      demand(rows[0]?.available,409,"فضای مجاز بارگذاری فایل پر شده است.");
+      await db.query(`INSERT INTO files(id,student_id,owner_id,kind,target_id,name,title,mime,bytes,body,object_key,
+        subject,topic,description,published_at,due_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,coalesce($15,now()),$16)`,
+        [id,v.kind==="consultant-avatar"?null:v.student_id,a.id,v.kind,v.target_id??null,name,v.title,mime,size,key?null:body,key,
+          resource.subject,resource.topic,resource.description,resource.published_at??null,resource.due_at??null]);
       if (v.kind==="answer") await db.query(`INSERT INTO exam_results(exam_id,student_id,submitted_at) VALUES($1,$2,now())
         ON CONFLICT(exam_id) DO UPDATE SET submitted_at=now()`,[v.target_id,v.student_id]);
       await audit(db,a.id,"file_uploaded",v.student_id);
@@ -98,6 +118,7 @@ export async function downloadFile(db:DB,a:Actor,id:string,inline:boolean) {
   const {rows}=await db.query("SELECT * FROM files WHERE id=$1",[id]);
   const file=rows[0];
   demand(file,404,missing);
+  if(a.role==="admin") await grantScope(db,a,file.student_id,file.kind==="message"?"messages":"record","download");
   await audit(db,a.id,"file_downloaded",file.student_id??file.owner_id);
   const canInline=inline && file.kind.endsWith("avatar");
   if(file.object_key) {
